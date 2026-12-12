@@ -33,7 +33,7 @@ pipeline {
     }
 
     environment {
-        GH_REPO = 'OWNER/my-application'
+        GH_REPO = 'MrityunjayGupta1/my-application'
         GH_API = 'https://api.github.com'
     }
 
