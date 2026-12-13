@@ -124,7 +124,7 @@ stage('Fetch Evaluation Script') {
             steps {
                 withCredentials([
                     string(
-                        credentialsId: 'github-read',
+                        credentialsId: 'github-api-token',
                         variable: 'GH_TOKEN'
                     )
                 ]) {
