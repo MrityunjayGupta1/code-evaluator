@@ -90,7 +90,7 @@ stage('Fetch Evaluation Script') {
             steps {
                 script {
                     def exitCode = sh(
-                        script: 'python3 evaluate.py source',
+                        script: 'python3 evaluator.py source',
                         returnStatus: true
                     )
 
