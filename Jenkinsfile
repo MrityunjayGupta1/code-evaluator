@@ -41,46 +41,45 @@ pipeline {
             }
         }
 
-     
-stage('Fetch Application Code') {
-    steps {
-        dir('source') {
-            deleteDir()
+        stage('Fetch Application Code') {
+            steps {
+                dir('source') {
+                    deleteDir()
 
-            script {
-                echo "Fetching PR #${env.PR_NUMBER} from ${env.GH_REPO}"
+                    script {
+                        echo "Fetching PR #${env.PR_NUMBER} from ${env.GH_REPO}"
 
-                checkout([
-                    $class: 'GitSCM',
-                    branches: [[
-                        name: "refs/remotes/origin/pr/${env.PR_NUMBER}"
-                    ]],
-                    userRemoteConfigs: [[
-                        url: "https://github.com/${env.GH_REPO}.git",
-                        credentialsId: 'github-read',
-                        refspec: '+refs/pull/*/head:refs/remotes/origin/pr/*'
-                    ]]
-                ])
+                        checkout([
+                            $class: 'GitSCM',
+                            branches: [[
+                                name: "refs/remotes/origin/pr/${env.PR_NUMBER}"
+                            ]],
+                            userRemoteConfigs: [[
+                                url: "https://github.com/${env.GH_REPO}.git",
+                                credentialsId: 'github-read',
+                                refspec: '+refs/pull/*/head:refs/remotes/origin/pr/*'
+                            ]]
+                        ])
 
-                def fetchedSHA = sh(
-                    script: 'git rev-parse HEAD',
-                    returnStdout: true
-                ).trim()
+                        def fetchedSHA = sh(
+                            script: 'git rev-parse HEAD',
+                            returnStdout: true
+                        ).trim()
 
-                echo "Fetched commit: ${fetchedSHA}"
+                        echo "Fetched commit: ${fetchedSHA}"
 
-                if (fetchedSHA != env.PR_HEAD_SHA) {
-                    error('PR commit SHA mismatch. Please trigger a new build.')
+                        if (fetchedSHA != env.PR_HEAD_SHA) {
+                            error('PR commit SHA mismatch. Please trigger a new build.')
+                        }
+                    }
                 }
             }
         }
-    }
-}
-
 
         stage('Fetch Evaluation Script') {
             steps {
                 echo 'Checking evaluator from Repository 2.'
+
                 sh '''
                     test -f "$WORKSPACE/evaluator.py"
                 '''
@@ -105,21 +104,37 @@ stage('Fetch Application Code') {
                         error('Evaluation report was not generated.')
                     }
 
+                    // Read the score from the JSON report
                     env.EVALUATION_SCORE = sh(
                         script: "python3 -c \"import json; print(json.load(open('evaluation-results/report.json'))['score'])\"",
                         returnStdout: true
                     ).trim()
 
-                    if (!(env.EVALUATION_SCORE ==~ /\\d+/)) {
-                        error('Invalid evaluation score.')
+                    // Validate that the score contains only digits
+                    if (!(env.EVALUATION_SCORE ==~ /^[0-9]+$/)) {
+                        error("Invalid evaluation score: ${env.EVALUATION_SCORE}")
                     }
 
-                    echo "Evaluation Score: ${env.EVALUATION_SCORE}/100"
+                    // Convert score into an integer
+                    def score = env.EVALUATION_SCORE.toInteger()
+
+                    // Validate score range
+                    if (score < 0 || score > 100) {
+                        error("Evaluation score out of range: ${score}")
+                    }
+
+                    echo "Evaluation Score: ${score}/100"
 
                     archiveArtifacts(
                         artifacts: 'evaluation-results/report.json',
                         fingerprint: true
                     )
+
+                    if (score >= 70) {
+                        echo 'Evaluation PASSED.'
+                    } else {
+                        echo 'Evaluation FAILED. Minimum required score is 70.'
+                    }
                 }
             }
         }
@@ -148,7 +163,7 @@ stage('Fetch Application Code') {
                           -H "Accept: application/vnd.github+json" \
                           -H "X-GitHub-Api-Version: 2022-11-28" \
                           "$GH_API/repos/$GH_REPO/pulls/$PR_NUMBER/reviews" \
-                          -d '{"event":"APPROVE","body":"Automated evaluation passed. Score: 70 or above."}'
+                          -d '{"event":"APPROVE","body":"Automated evaluation passed. Score is 70 or above."}'
 
                         curl --fail-with-body -sS \
                           -X PUT \
