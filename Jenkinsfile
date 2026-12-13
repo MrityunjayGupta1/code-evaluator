@@ -75,12 +75,16 @@ stage('Fetch Application Code') {
 }
 
 
-        stage('Fetch Evaluation Script') {
-            steps {
-                echo 'Evaluation script is provided by Repository 2.'
-                sh 'test -f evaluate.py'
-            }
+stage('Fetch Evaluation Script') {
+    steps {
+        script {
+            echo "Evaluation script is provided by Repository 2."
+            sh '''
+                test -f "$WORKSPACE/evaluator.py"
+            '''
         }
+    }
+}
 
         stage('Execute Evaluation') {
             steps {
