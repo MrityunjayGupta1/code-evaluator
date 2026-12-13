@@ -52,22 +52,28 @@ pipeline {
             }
         }
 
-        stage('Fetch Application Code') {
-            steps {
-                dir('source') {
-                    checkout([
-                        $class: 'GitSCM',
-                        branches: [[
-                            name: "refs/pull/${env.PR_NUMBER}/head"
-                        ]],
-                        userRemoteConfigs: [[
-                            url: "https://github.com/${env.GH_REPO}.git",
-                            credentialsId: 'github-read'
-                        ]]
-                    ])
-                }
-            }
+       
+stage('Fetch Application Code') {
+    steps {
+        dir('source') {
+            checkout([
+                $class: 'GitSCM',
+                branches: [[
+                    name: "refs/remotes/origin/pr/${env.PR_NUMBER}"
+                ]],
+                userRemoteConfigs: [[
+                    url: "https://github.com/${env.GH_REPO}.git",
+                    credentialsId: 'github-read',
+                    refspec: '+refs/pull/*/head:refs/remotes/origin/pr/*'
+                ]],
+                extensions: [
+                    [$class: 'CleanBeforeCheckout']
+                ]
+            ])
         }
+    }
+}
+
 
         stage('Fetch Evaluation Script') {
             steps {
