@@ -41,37 +41,42 @@ pipeline {
             }
         }
 
-        stage('Fetch Application Code') {
-            steps {
-                dir('source') {
-                    checkout([
-                        $class: 'GitSCM',
-                        branches: [[
-                            name: "refs/remotes/origin/pr/${env.PR_NUMBER}"
-                        ]],
-                        userRemoteConfigs: [[
-                            url: "https://github.com/${env.GH_REPO}.git",
-                            credentialsId: 'github-read',
-                            refspec: '+refs/pull/*/head:refs/remotes/origin/pr/*'
-                        ]],
-                        extensions: [
-                            [$class: 'CleanBeforeCheckout']
-                        ]
-                    ])
+     
+stage('Fetch Application Code') {
+    steps {
+        dir('source') {
+            deleteDir()
 
-                    script {
-                        def fetchedSHA = sh(
-                            script: 'git rev-parse HEAD',
-                            returnStdout: true
-                        ).trim()
+            script {
+                echo "Fetching PR #${env.PR_NUMBER} from ${env.GH_REPO}"
 
-                        if (fetchedSHA != env.PR_HEAD_SHA) {
-                            error('PR commit changed. Please trigger a new build.')
-                        }
-                    }
+                checkout([
+                    $class: 'GitSCM',
+                    branches: [[
+                        name: "refs/remotes/origin/pr/${env.PR_NUMBER}"
+                    ]],
+                    userRemoteConfigs: [[
+                        url: "https://github.com/${env.GH_REPO}.git",
+                        credentialsId: 'github-read',
+                        refspec: '+refs/pull/*/head:refs/remotes/origin/pr/*'
+                    ]]
+                ])
+
+                def fetchedSHA = sh(
+                    script: 'git rev-parse HEAD',
+                    returnStdout: true
+                ).trim()
+
+                echo "Fetched commit: ${fetchedSHA}"
+
+                if (fetchedSHA != env.PR_HEAD_SHA) {
+                    error('PR commit SHA mismatch. Please trigger a new build.')
                 }
             }
         }
+    }
+}
+
 
         stage('Fetch Evaluation Script') {
             steps {
