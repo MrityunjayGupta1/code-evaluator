@@ -23,7 +23,7 @@ pipeline {
     environment {
         GH_REPO = 'MrityunjayGupta1/my-application'
         GH_API = 'https://api.github.com'
-        APP_URL = 'http://127.0.0.1:5000'
+        APP_URL = 'http://127.0.0.1:5002'
     }
 
     stages {
