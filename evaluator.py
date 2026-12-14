@@ -1,80 +1,138 @@
 
-import os
 import json
 import sys
+import os
+import urllib.request
+import urllib.error
 
-SOURCE_DIR = sys.argv[1] if len(sys.argv) > 1 else "."
+BASE_URL = sys.argv[1] if len(sys.argv) > 1 else "http://127.0.0.1:5000"
 
 score = 0
 report = []
 
-def check(condition, description, points):
+
+def request_json(path, method="GET", data=None):
+    url = BASE_URL.rstrip("/") + path
+
+    headers = {"Content-Type": "application/json"}
+    body = None
+
+    if data is not None:
+        body = json.dumps(data).encode("utf-8")
+
+    request = urllib.request.Request(
+        url,
+        data=body,
+        headers=headers,
+        method=method
+    )
+
+    with urllib.request.urlopen(request, timeout=5) as response:
+        return response.status, json.loads(response.read().decode("utf-8"))
+
+
+def check(condition, description, points, details=""):
     global score
 
     if condition:
         score += points
-        report.append({
-            "check": description,
-            "status": "PASS",
-            "points": points
-        })
+        status = "PASS"
+        earned = points
     else:
-        report.append({
-            "check": description,
-            "status": "FAIL",
-            "points": 0
-        })
+        status = "FAIL"
+        earned = 0
+
+    report.append({
+        "check": description,
+        "status": status,
+        "points": earned,
+        "maximum_points": points,
+        "details": details
+    })
 
 
-# Check 1: Application file exists
-app_path = os.path.join(SOURCE_DIR, "app.py")
+# Check 1: Live application health
+try:
+    status, result = request_json("/health")
 
-check(
-    os.path.isfile(app_path),
-    "Application file exists",
-    20
-)
+    check(
+        status == 200 and result.get("status") == "running",
+        "Live application health check",
+        20,
+        str(result)
+    )
+except Exception as error:
+    check(False, "Live application health check", 20, str(error))
 
-source = ""
 
-if os.path.isfile(app_path):
-    with open(app_path, "r", encoding="utf-8") as file:
-        source = file.read()
+# Check 2: Addition
+try:
+    status, result = request_json(
+        "/add", "POST", {"a": 10, "b": 5}
+    )
 
-# Check 2: Required functions exist
-check(
-    "def add(" in source,
-    "Addition function exists",
-    20
-)
+    check(
+        status == 200 and result.get("result") == 15,
+        "Live addition test",
+        20,
+        str(result)
+    )
+except Exception as error:
+    check(False, "Live addition test", 20, str(error))
 
-# Check 3: Subtraction function exists
-check(
-    "def subtract(" in source,
-    "Subtraction function exists",
-    20
-)
 
-# Check 4: Multiplication function exists
-check(
-    "def multiply(" in source,
-    "Multiplication function exists",
-    20
-)
+# Check 3: Subtraction
+try:
+    status, result = request_json(
+        "/subtract", "POST", {"a": 10, "b": 5}
+    )
 
-# Check 5: Documentation exists
-readme_path = os.path.join(SOURCE_DIR, "README.md")
+    check(
+        status == 200 and result.get("result") == 5,
+        "Live subtraction test",
+        20,
+        str(result)
+    )
+except Exception as error:
+    check(False, "Live subtraction test", 20, str(error))
 
-check(
-    os.path.isfile(readme_path),
-    "README documentation exists",
-    20
-)
 
+# Check 4: Multiplication
+try:
+    status, result = request_json(
+        "/multiply", "POST", {"a": 10, "b": 5}
+    )
+
+    check(
+        status == 200 and result.get("result") == 50,
+        "Live multiplication test",
+        20,
+        str(result)
+    )
+except Exception as error:
+    check(False, "Live multiplication test", 20, str(error))
+
+
+# Check 5: Application version
+try:
+    status, result = request_json("/version")
+
+    check(
+        status == 200 and result.get("version") == "2.0",
+        "Live application version test",
+        20,
+        str(result)
+    )
+except Exception as error:
+    check(False, "Live application version test", 20, str(error))
+
+
+# Generate report
 result = {
     "score": score,
     "maximum_score": 100,
     "status": "PASS" if score >= 70 else "FAIL",
+    "application_url": BASE_URL,
     "checks": report
 }
 
