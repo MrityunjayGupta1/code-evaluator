@@ -23,6 +23,7 @@ pipeline {
     environment {
         GH_REPO = 'MrityunjayGupta1/my-application'
         GH_API = 'https://api.github.com'
+        APP_URL = 'http://127.0.0.1:5000'
     }
 
     stages {
@@ -47,8 +48,6 @@ pipeline {
                     deleteDir()
 
                     script {
-                        echo "Fetching PR #${env.PR_NUMBER} from ${env.GH_REPO}"
-
                         checkout([
                             $class: 'GitSCM',
                             branches: [[
@@ -69,73 +68,117 @@ pipeline {
                         echo "Fetched commit: ${fetchedSHA}"
 
                         if (fetchedSHA != env.PR_HEAD_SHA) {
-                            error('PR commit SHA mismatch. Please trigger a new build.')
+                            error('PR commit SHA mismatch.')
                         }
                     }
                 }
             }
         }
 
-        stage('Fetch Evaluation Script') {
+        stage('Install Dependencies') {
             steps {
-                echo 'Checking evaluator from Repository 2.'
-
                 sh '''
-                    test -f "$WORKSPACE/evaluator.py"
+                    python3 -m venv .venv
+                    .venv/bin/python -m pip install --upgrade pip
+                    .venv/bin/pip install -r source/requirements.txt
                 '''
             }
         }
 
-        stage('Execute Evaluation') {
+        stage('Start Application') {
+            steps {
+                dir('source') {
+                    sh '''
+                        echo "Starting PR application..."
+
+                        nohup "$WORKSPACE/.venv/bin/python" app.py \
+                            > "$WORKSPACE/application.log" 2>&1 &
+
+                        echo $! > app.pid
+                    '''
+                }
+
+                script {
+                    def ready = false
+
+                    for (int i = 0; i < 30; i++) {
+                        def result = sh(
+                            script: """
+                                curl -s -o /dev/null -w '%{http_code}' \
+                                '${env.APP_URL}/health'
+                            """,
+                            returnStdout: true
+                        ).trim()
+
+                        if (result == '200') {
+                            ready = true
+                            break
+                        }
+
+                        sleep(time: 1, unit: 'SECONDS')
+                    }
+
+                    if (!ready) {
+                        sh 'cat application.log || true'
+                        error('Application failed to start or health check timed out.')
+                    }
+
+                    echo 'Application started successfully.'
+                }
+            }
+        }
+
+        stage('Execute Live Evaluation') {
             steps {
                 script {
                     sh 'rm -rf evaluation-results'
 
                     def exitCode = sh(
-                        script: 'python3 evaluator.py source',
+                        script: '.venv/bin/python evaluator.py "$APP_URL"',
                         returnStatus: true
                     )
 
-                    if (exitCode != 0) {
-                        error("Evaluator execution failed with exit code ${exitCode}")
-                    }
-
                     if (!fileExists('evaluation-results/report.json')) {
-                        error('Evaluation report was not generated.')
+                        error('Live evaluation report was not generated.')
                     }
 
-                    // Read the score from the JSON report
                     env.EVALUATION_SCORE = sh(
                         script: "python3 -c \"import json; print(json.load(open('evaluation-results/report.json'))['score'])\"",
                         returnStdout: true
                     ).trim()
 
-                    // Validate that the score contains only digits
                     if (!(env.EVALUATION_SCORE ==~ /^[0-9]+$/)) {
                         error("Invalid evaluation score: ${env.EVALUATION_SCORE}")
                     }
 
-                    // Convert score into an integer
                     def score = env.EVALUATION_SCORE.toInteger()
 
-                    // Validate score range
                     if (score < 0 || score > 100) {
-                        error("Evaluation score out of range: ${score}")
+                        error("Invalid score range: ${score}")
                     }
 
-                    echo "Evaluation Score: ${score}/100"
-
                     archiveArtifacts(
-                        artifacts: 'evaluation-results/report.json',
+                        artifacts: 'evaluation-results/report.json,application.log',
                         fingerprint: true
                     )
 
-                    if (score >= 70) {
-                        echo 'Evaluation PASSED.'
-                    } else {
-                        echo 'Evaluation FAILED. Minimum required score is 70.'
+                    echo "Live Evaluation Score: ${score}/100"
+
+                    if (exitCode != 0) {
+                        echo 'One or more live tests failed.'
                     }
                 }
+            }
+        }
+
+        stage('Stop Application') {
+            steps {
+                sh '''
+                    if [ -f source/app.pid ]; then
+                        kill "$(cat source/app.pid)" 2>/dev/null || true
+                        rm -f source/app.pid
+                    fi
+                '''
             }
         }
 
@@ -163,7 +206,7 @@ pipeline {
                           -H "Accept: application/vnd.github+json" \
                           -H "X-GitHub-Api-Version: 2022-11-28" \
                           "$GH_API/repos/$GH_REPO/pulls/$PR_NUMBER/reviews" \
-                          -d '{"event":"APPROVE","body":"Automated evaluation passed. Score is 70 or above."}'
+                          -d '{"event":"APPROVE","body":"Live application evaluation passed. Score is 70 or above."}'
 
                         curl --fail-with-body -sS \
                           -X PUT \
@@ -173,9 +216,9 @@ pipeline {
                           "$GH_API/repos/$GH_REPO/pulls/$PR_NUMBER/merge" \
                           -d '{"merge_method":"squash"}'
                     '''
-
-                    echo 'PR approved and squash merge requested.'
                 }
+
+                echo 'PR approved and squash merge requested.'
             }
         }
 
@@ -203,18 +246,24 @@ pipeline {
                           -H "Accept: application/vnd.github+json" \
                           -H "X-GitHub-Api-Version: 2022-11-28" \
                           "$GH_API/repos/$GH_REPO/pulls/$PR_NUMBER/reviews" \
-                          -d '{"event":"REQUEST_CHANGES","body":"Automated evaluation failed. Minimum required score: 70."}'
+                          -d '{"event":"REQUEST_CHANGES","body":"Live application evaluation failed. Minimum required score: 70."}'
                     '''
-
-                    error("PR rejected. Evaluation score: ${env.EVALUATION_SCORE}")
                 }
+
+                error("PR rejected. Live evaluation score: ${env.EVALUATION_SCORE}")
             }
         }
     }
 
     post {
         always {
-            echo 'Evaluation pipeline completed.'
+            sh '''
+                if [ -f source/app.pid ]; then
+                    kill "$(cat source/app.pid)" 2>/dev/null || true
+                    rm -f source/app.pid
+                fi
+            '''
+            echo 'Live evaluation pipeline completed.'
         }
     }
 }
